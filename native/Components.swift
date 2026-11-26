@@ -454,11 +454,18 @@ struct WalletCard: View {
     let accs = store.accounts(of: i.id)
     let shape = CardShape(sim: i.isPhone)
     ZStack(alignment: .topLeading) {
-      skinGradient(i.color)
-      poster(accs.sorted { $0.createdAt > $1.createdAt })
-      // soft light from the top-left, like a printed card
-      RadialGradient(colors: [.white.opacity(0.32), .clear], center: UnitPoint(x: 0.12, y: 0), startRadius: 0, endRadius: 260)
-        .blendMode(.softLight)
+      // The expensive blends (gradient, blurred poster, soft light) are flattened into
+      // one Metal layer. The foreground stays live (2.8: the eyes and the tap-to-copy
+      // rows used to float over the flattened face as overlays with hand-measured
+      // offsets — now they're ordinary rows, aligned by layout, not by numbers).
+      ZStack {
+        skinGradient(i.color)
+        poster(accs.sorted { $0.createdAt > $1.createdAt })
+        // soft light from the top-left, like a printed card
+        RadialGradient(colors: [.white.opacity(0.32), .clear], center: UnitPoint(x: 0.12, y: 0), startRadius: 0, endRadius: 260)
+          .blendMode(.softLight)
+      }
+      .drawingGroup()
       VStack(alignment: .leading, spacing: 0) {
         HStack(alignment: .top) {
           HStack(spacing: 8) {
@@ -473,17 +480,33 @@ struct WalletCard: View {
           }
         }
         Spacer(minLength: 6)
-        Text(reveal ? i.value : store.display(i))
-          .font(.system(size: 21, weight: .semibold, design: .rounded)).monospacedDigit()
-          .lineLimit(1).minimumScaleFactor(0.6)
-          .padding(.trailing, showsEye ? 38 : 0)
-        if let secretText {
-          Text(secretText)
-            .font(.system(size: 15, weight: .semibold, design: .rounded)).monospacedDigit()
+        // the value line: tap copies it, the eye shows / hides it
+        HStack(spacing: 8) {
+          Text(reveal ? i.value : store.display(i))
+            .font(.system(size: 21, weight: .semibold, design: .rounded)).monospacedDigit()
             .lineLimit(1).minimumScaleFactor(0.6)
-            .opacity(0.92)
-            .padding(.trailing, showsEye ? 34 : 0)
-            .padding(.top, 2)
+          Spacer(minLength: 4)
+          if showsEye {
+            eyeButton(on: store.revealed.contains(i.id), size: 32, font: 14, label: store.revealed.contains(i.id) ? "隐藏账号" : "显示账号") { store.toggleReveal(i.id) }
+          }
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { if !reveal { store.copySecret(i) } }
+        if let secretText {
+          // the password line (2.7): same deal — tap copies, its own eye reveals
+          HStack(spacing: 8) {
+            Text(secretText)
+              .font(.system(size: 15, weight: .semibold, design: .rounded)).monospacedDigit()
+              .lineLimit(1).minimumScaleFactor(0.6)
+              .opacity(0.92)
+            Spacer(minLength: 4)
+            if showsEye {
+              eyeButton(on: store.revealedSecrets.contains(i.id), size: 28, font: 12.5, label: store.revealedSecrets.contains(i.id) ? "隐藏密码" : "显示密码") { store.toggleSecretReveal(i.id) }
+            }
+          }
+          .contentShape(Rectangle())
+          .onTapGesture { if !reveal, let s = i.secret { store.copyMemo(s) } }
+          .padding(.top, 2)
         }
         HStack(alignment: .bottom) {
           Text(footNote(i)).font(.system(size: 12.5, weight: .medium)).opacity(0.75).lineLimit(1)
@@ -498,59 +521,21 @@ struct WalletCard: View {
     .aspectRatio(1.586, contentMode: .fit)
     .clipShape(shape)
     .overlay(shape.stroke(.white.opacity(0.22), lineWidth: 0.6))
-    // The face (gradient, blurred poster, soft-light blend, text, icons) is flattened into one
-    // Metal-rendered layer, so the coverflow's per-frame 3D transform moves a single texture
-    // instead of re-compositing a dozen blended layers.
-    .drawingGroup()
-    // 2.7: tapping the address copies it, tapping the password copies it (the store's
-    // local-only, 60-second clipboard, with its toast). Clear tap strips over the two
-    // lines, outside the flattened face like the eyes; the rest of the card keeps its
-    // own tap (in the deck: open the card).
-    .overlay(alignment: .bottomLeading) {
-      if !reveal {
-        VStack(alignment: .leading, spacing: 0) {
-          Color.clear.frame(maxWidth: .infinity).frame(height: 29).contentShape(Rectangle())
-            .onTapGesture { store.copySecret(i) }
-          if secretText != nil {
-            Color.clear.frame(maxWidth: .infinity).frame(height: 23).contentShape(Rectangle())
-              .onTapGesture { if let s = i.secret { store.copyMemo(s) } }
-              .padding(.top, 2)
-          }
-        }
-        .padding(.leading, 10).padding(.trailing, 52).padding(.bottom, 48)
-      }
-    }
-    // 2.5: the eye shows or hides this card's value for now (masked again when the app goes to the background).
-    // Outside the flattened face so it stays a real button; it sits at the end of the value line.
-    .overlay(alignment: .bottomTrailing) {
-      if showsEye {
-        let on = store.revealed.contains(i.id)
-        // 2.6: with the 应用锁 on, showing a value asks for Face ID / passcode once per foreground session
-        Button { if on { withAnimation(Motion.snappy) { store.toggleReveal(i.id) } } else { AppLock.shared.reveal { withAnimation(Motion.snappy) { store.toggleReveal(i.id) } } } } label: {
-          Image(systemName: on ? "eye.slash.fill" : "eye.fill").font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
-            .frame(width: 32, height: 32).background(Color.white.opacity(0.2), in: Circle())
-            .contentTransition(.symbolEffect(.replace))
-        }
-        .buttonStyle(PressStyle(scale: 0.86))
-        .accessibilityLabel(on ? "隐藏账号" : "显示账号")
-        .padding(.trailing, 14).padding(.bottom, secretText != nil ? 71 : 51)
-      }
-    }
-    // 2.7: the password's own eye, at the end of the password line
-    .overlay(alignment: .bottomTrailing) {
-      if showsEye, secretText != nil {
-        let on = store.revealedSecrets.contains(i.id)
-        Button { if on { withAnimation(Motion.snappy) { store.toggleSecretReveal(i.id) } } else { AppLock.shared.reveal { withAnimation(Motion.snappy) { store.toggleSecretReveal(i.id) } } } } label: {
-          Image(systemName: on ? "eye.slash.fill" : "eye.fill").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(.white)
-            .frame(width: 28, height: 28).background(Color.white.opacity(0.2), in: Circle())
-            .contentTransition(.symbolEffect(.replace))
-        }
-        .buttonStyle(PressStyle(scale: 0.86))
-        .accessibilityLabel(on ? "隐藏密码" : "显示密码")
-        .padding(.trailing, 15).padding(.bottom, 49)
-      }
-    }
     .bakedShadow(shape, key: "card\(i.isPhone)\(i.color)", color: Color(hex: i.color).opacity(0.45), radius: 22, y: 14)
+  }
+  /// one of the card's eyes: hiding is instant; showing asks the 应用锁 first when it's on
+  /// (2.5 behaviour, unchanged — only its placement moved, from overlay to in-row)
+  func eyeButton(on: Bool, size: CGFloat, font: CGFloat, label: String, toggle: @escaping () -> Void) -> some View {
+    Button {
+      if on { withAnimation(Motion.snappy) { toggle() } }
+      else { AppLock.shared.reveal { withAnimation(Motion.snappy) { toggle() } } }
+    } label: {
+      Image(systemName: on ? "eye.slash.fill" : "eye.fill").font(.system(size: font, weight: .semibold)).foregroundStyle(.white)
+        .frame(width: size, height: size).background(Color.white.opacity(0.2), in: Circle())
+        .contentTransition(.symbolEffect(.replace))
+    }
+    .buttonStyle(PressStyle(scale: 0.86))
+    .accessibilityLabel(label)
   }
   func cardTitle(_ i: Identity) -> String {
     if i.isLogin { return i.label.isEmpty ? i.kindName : i.kindName + " · " + store.labelText(i.label) }

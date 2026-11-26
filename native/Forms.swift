@@ -110,15 +110,8 @@ struct IdentityForm: View {
             .padding(.horizontal, 10).padding(.vertical, 6)
             .animation(Motion.smooth, value: color)
             .animation(Motion.smooth, value: type)
-          // fork 2.6: the kind is fixed when the card is created; the edit form no longer
-          // offers the 邮箱 / 手机号 / 微信·QQ switcher, so the three kinds can't cross over
-          if existing == nil {
-            Picker("类型", selection: $type) {
-              Text("邮箱").tag("email")
-              Text("手机号").tag("phone")
-              Text("微信 / QQ").tag("login")
-            }.pickerStyle(.segmented)
-          }
+          // fork 2.8: no type switcher anywhere — the entry point decides the kind
+          // （添加邮箱 / 添加手机号 / 添加微信或 QQ，或正在编辑的那张卡），页面里不再串
         }
         .listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
         if isLogin && existing == nil {
