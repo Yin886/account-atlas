@@ -116,8 +116,8 @@ struct RootView: View {
     await wait(3.2)
     switch name {
     case "wallet":
-      for id in store.deck.map(\.id).dropFirst() { swipe(id); await wait(1.5) }
-      await wait(0.4); swipe(store.deck.first?.id)
+      for e in store.deckAll.dropFirst() { swipe(e.id); await wait(1.5) }
+      await wait(0.4); swipe(store.deckAll.first?.id)
     case "kind":
       withAnimation(Motion.smooth) { store.setKind("phone") }
       await wait(1.6)
@@ -177,6 +177,10 @@ struct AccountFormHost: View {
 
 struct ToastView: View {
   @Environment(Store.self) var store
+  /// how far the finger has pulled the toast up; it follows the finger and either
+  /// springs back or leaves with it (2.9: the plain .gesture lost the arena to the
+  /// page scroll view underneath, so a swipe up never dismissed the toast)
+  @State private var dragY: CGFloat = 0
   var body: some View {
     if let t = store.toast {
       HStack(spacing: 12) {
@@ -195,9 +199,22 @@ struct ToastView: View {
       .liquidPanel(RoundedRectangle(cornerRadius: 24, style: .continuous))
       .bakedShadow(RoundedRectangle(cornerRadius: 24, style: .continuous), key: "toast", color: .black.opacity(0.25), radius: 20, y: 8)
       .padding(.horizontal, 14)
+      .offset(y: min(0, dragY))
+      .opacity(dragY < 0 ? max(0.3, 1 + dragY / 180) : 1)
       .transition(.move(edge: .top).combined(with: .opacity))
       .id(t.id)
-      .gesture(DragGesture().onEnded { v in if v.translation.height < -10 { withAnimation(Motion.snappy) { store.toast = nil } } })
+      .highPriorityGesture(
+        DragGesture(minimumDistance: 3)
+          .onChanged { v in if v.translation.height < 0 { dragY = v.translation.height } }
+          .onEnded { v in
+            if v.translation.height < -24 || v.predictedEndTranslation.height < -70 {
+              withAnimation(Motion.snappy) { store.toast = nil }
+            } else {
+              withAnimation(Motion.snappy) { dragY = 0 }
+            }
+          }
+      )
+      .onChange(of: t.id) { _, _ in dragY = 0 }
       // 2.6: a tip (plain line, no button) does its thing when tapped
       .onTapGesture { if t.tap { store.toastAction?(); withAnimation(Motion.snappy) { store.toast = nil } } }
       .sensoryFeedback(.success, trigger: t.id)

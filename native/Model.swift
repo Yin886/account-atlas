@@ -635,7 +635,7 @@ final class Store {
     // phone, silently and losslessly. Duplicates are merged only after the user says yes, asked once.
     migrate24()
     if hasReal && UserDefaults.standard.string(forKey: "atlas.merge24") != "no" { mergeAsk = dupCount24(data) }
-    activeID = deck.first?.id
+    activeID = segment(kind).first?.id
     // decode every icon the first screens will show, off the main thread, before they're needed
     IconStore.shared.prefetch(data.accounts)
   }
@@ -652,6 +652,24 @@ final class Store {
     default: return data.identities.filter { $0.type == kind }
     }
   }
+  /// 2.9: one continuous deck — every kind's cards followed by its own add card, so a swipe
+  /// runs emails → phones → logins without lifting a finger to the kind switch (tapping a
+  /// kind now just scrolls to its segment). Add entries carry the id "add-<kind>".
+  enum DeckEntry: Identifiable {
+    case card(Identity)
+    case add(String)
+    var id: String { switch self { case .card(let i): return i.id; case .add(let k): return "add-" + k } }
+    var kind: String { switch self { case .card(let i): return i.type; case .add(let k): return k } }
+  }
+  var deckAll: [DeckEntry] {
+    index.emails.map(DeckEntry.card) + [.add("email")]
+      + index.phones.map(DeckEntry.card) + [.add("phone")]
+      + index.logins.map(DeckEntry.card) + [.add("login")]
+  }
+  /// the segment the deck is currently showing (the entry under activeID)
+  var activeKind: String { deckAll.first { $0.id == activeID }?.kind ?? kind }
+  /// one segment of the continuous deck: a kind's cards + its add card
+  func segment(_ k: String) -> [DeckEntry] { deckAll.filter { $0.kind == k } }
   /// every email / phone a login card is bound to (2.5: can be several); dangling or wrong-typed ids count as none
   func binds(_ i: Identity) -> [Identity] {
     guard i.isLogin else { return [] }
@@ -661,7 +679,13 @@ final class Store {
   func via(_ i: Identity) -> Identity? { binds(i).first }
   /// login cards bound to this email / phone
   func boundLogins(_ id: String) -> [Identity] { index.boundLogins[id] ?? [] }
-  var active: Identity? { deck.first { $0.id == activeID } ?? (activeID == "add" ? nil : deck.first) }
+  var active: Identity? {
+    if let id = activeID {
+      if id == "add" || id.hasPrefix("add-") { return nil }   // an add page is showing: no active card
+      if let i = identity(id) { return i }
+    }
+    return deck.first
+  }
   func identity(_ id: String) -> Identity? { index.identityByID[id] }
   func account(_ id: String) -> Account? { index.accountByID[id] }
   func accounts(of id: String) -> [Account] { index.byIdentity[id] ?? [] }
@@ -789,7 +813,7 @@ final class Store {
     data = d; remember(); persist()
     migrate24()   // an older client may still add an Apple login card
     IconStore.shared.prefetch(d.accounts)
-    if active == nil || !deck.contains(where: { $0.id == activeID }) { activeID = deck.first?.id }
+    if active == nil || !deckAll.contains(where: { $0.id == activeID }) { activeID = segment(kind).first?.id }
   }
 
   /// 小提示: at most once a week, the card that hasn't had a new site in two weeks or more
@@ -827,7 +851,7 @@ final class Store {
 
   func setKind(_ k: String, focus: String? = nil) {
     kind = k
-    activeID = focus ?? deck.first?.id ?? "add"
+    activeID = focus ?? segment(k).first?.id ?? "add-" + k
   }
 
   // apps the user typed in by hand come back in the picker.

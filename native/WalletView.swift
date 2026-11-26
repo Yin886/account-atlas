@@ -37,27 +37,32 @@ struct WalletView: View {
     return "\(e) 个邮箱、\(p) 个手机号" + (l > 0 ? "、\(l) 个微信 / QQ" : "") + "，关联着 \(a) 个网站与 App"
   }
 
-  // coverflow of identity cards
+  // coverflow of identity cards — 2.9: one continuous deck (emails, phones, logins, each
+  // segment ending in its own add card); the kind switch just scrolls to its segment
   var deck: some View {
     ScrollView(.horizontal) {
       LazyHStack(spacing: 14) {
-        ForEach(store.deck) { i in
-          Button { store.route = .identity(i.id) } label: { WalletCard(identity: i) }
-            .buttonStyle(PressStyle(scale: 0.97))
-            .containerRelativeFrame(.horizontal)
-            .scrollTransition(.interactive, axis: .horizontal) { c, phase in
-              c.rotation3DEffect(.degrees(phase.value * -18), axis: (x: 0, y: 1, z: 0), perspective: 0.6)
-                .scaleEffect(1 - abs(phase.value) * 0.1)
-                .opacity(1 - abs(phase.value) * 0.35)
-            }
-            .id(i.id)
-        }
-        AddCard(kind: store.kind)
-          .containerRelativeFrame(.horizontal)
-          .scrollTransition(.interactive, axis: .horizontal) { c, phase in
-            c.scaleEffect(1 - abs(phase.value) * 0.1).opacity(1 - abs(phase.value) * 0.35)
+        ForEach(store.deckAll) { e in
+          switch e {
+          case .card(let i):
+            Button { store.route = .identity(i.id) } label: { WalletCard(identity: i) }
+              .buttonStyle(PressStyle(scale: 0.97))
+              .containerRelativeFrame(.horizontal)
+              .scrollTransition(.interactive, axis: .horizontal) { c, phase in
+                c.rotation3DEffect(.degrees(phase.value * -18), axis: (x: 0, y: 1, z: 0), perspective: 0.6)
+                  .scaleEffect(1 - abs(phase.value) * 0.1)
+                  .opacity(1 - abs(phase.value) * 0.35)
+              }
+              .id(e.id)
+          case .add(let k):
+            AddCard(kind: k)
+              .containerRelativeFrame(.horizontal)
+              .scrollTransition(.interactive, axis: .horizontal) { c, phase in
+                c.scaleEffect(1 - abs(phase.value) * 0.1).opacity(1 - abs(phase.value) * 0.35)
+              }
+              .id(e.id)
           }
-          .id("add")
+        }
       }
       .scrollTargetLayout()
       .padding(.vertical, 26)
@@ -68,14 +73,16 @@ struct WalletView: View {
     .scrollPosition(id: Binding(get: { store.activeID }, set: { v in if let v { store.activeID = v } }))
     .safeAreaPadding(.horizontal, 34)
     .sensoryFeedback(.selection, trigger: store.activeID)
-    .id(store.kind)
-    .transition(.asymmetric(insertion: .move(edge: store.kind == "email" ? .leading : .trailing).combined(with: .opacity), removal: .opacity))
+    // keep the kind switch (and everything keyed off it) on the segment being swiped through
+    .onChange(of: store.activeID) { _, id in
+      if let k = store.deckAll.first(where: { $0.id == id })?.kind, k != store.kind { store.kind = k }
+    }
   }
   var dots: some View {
     HStack(spacing: 6) {
-      ForEach(store.deck.map(\.id) + ["add"], id: \.self) { id in
-        Capsule().fill(id == (store.activeID ?? store.deck.first?.id ?? "add") ? Color.primary : Color.secondary.opacity(0.35))
-          .frame(width: id == store.activeID ? 16 : 6, height: 6)
+      ForEach(store.segment(store.activeKind)) { e in
+        Capsule().fill(e.id == store.activeID ? Color.primary : Color.secondary.opacity(0.35))
+          .frame(width: e.id == store.activeID ? 16 : 6, height: 6)
       }
     }
     .frame(maxWidth: .infinity)

@@ -161,15 +161,10 @@ final class IconEntry: NSObject { let image: UIImage; let favicon: Bool; init(_ 
 
 @MainActor final class IconStore {
   static let shared = IconStore()
-  /// Decoded icons live in an NSCache with a hard cost ceiling: it evicts on its own under
-  /// memory pressure (e.g. screen recording squeezing the whole system) instead of growing
-  /// without bound until the jetsam killer takes the app — or the whole userspace — down.
-  private let mem: NSCache<NSString, IconEntry> = {
-    let c = NSCache<NSString, IconEntry>()
-    c.totalCostLimit = 20 * 1024 * 1024
-    c.countLimit = 400
-    return c
-  }()
+  /// Decoded icons stay resident in a plain dictionary, as in the original build: a row that
+  /// scrolls back in or a tab you return to shows its icon on the first frame, with no
+  /// eviction flicker. The only release valve is the memory-warning purge below.
+  private var mem: [String: IconEntry] = [:]
   private var failed = Set<String>()
   private var waiting: [String: [(IconEntry?) -> Void]] = [:]
   private var keyCache: [String: String] = [:]
@@ -186,7 +181,7 @@ final class IconEntry: NSObject { let image: UIImage; let favicon: Bool; init(_ 
     // recording, the whole userspace) from being jetsam-killed.
     NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { _ in
       Task { @MainActor in
-        IconStore.shared.mem.removeAllObjects()
+        IconStore.shared.purge()
         ShadowBaker.purge()
       }
     }
@@ -216,7 +211,10 @@ final class IconEntry: NSObject { let image: UIImage; let favicon: Bool; init(_ 
   /// "u:<https url>" for a remote image (App Store artwork in suggestions), memory only
   func key(url: String) -> String { url.isEmpty ? "" : "u:" + url }
 
-  func cached(_ key: String) -> IconEntry? { mem.object(forKey: key as NSString) }
+  /// the memory-warning release valve: drop every decoded icon; they rebuild lazily
+  func purge() { mem.removeAll() }
+
+  func cached(_ key: String) -> IconEntry? { mem[key] }
   func hasFailed(_ key: String) -> Bool { failed.contains(key) }
 
   func prefetch(_ accounts: [Account]) {
@@ -225,7 +223,7 @@ final class IconEntry: NSObject { let image: UIImage; let favicon: Bool; init(_ 
 
   func load(_ key: String, _ done: @escaping (IconEntry?) -> Void) {
     if key.isEmpty || failed.contains(key) { done(nil); return }
-    if let e = mem.object(forKey: key as NSString) { done(e); return }
+    if let e = mem[key] { done(e); return }
     if waiting[key] != nil { waiting[key]!.append(done); return }
     waiting[key] = [done]
     let body = String(key.dropFirst(2)), disk = self.disk
@@ -275,10 +273,7 @@ final class IconEntry: NSObject { let image: UIImage; let favicon: Bool; init(_ 
     }
   }
   private func finish(_ key: String, _ e: IconEntry?) {
-    if let e {
-      let px = (e.image.cgImage?.width ?? 0) * (e.image.cgImage?.height ?? 0)
-      mem.setObject(e, forKey: key as NSString, cost: max(px * 4, 1))
-    } else { failed.insert(key) }
+    if let e { mem[key] = e } else { failed.insert(key) }
     let cbs = waiting.removeValue(forKey: key) ?? []
     for c in cbs { c(e) }
   }
@@ -428,7 +423,8 @@ struct LoginGlyph: View {
   var filled = false
   var body: some View {
     if provider == "qq" {
-      Text("QQ").font(.system(size: size * 0.82, weight: .heavy, design: .rounded)).fixedSize()
+      // 2.9: the QQ penguin (bundled template image, tints like the SF glyphs) instead of the letters "QQ"
+      Image("qq").resizable().scaledToFit().frame(width: size, height: size)
     } else {
       Image(systemName: provider == "apple" ? "apple.logo" : (filled ? "bubble.left.and.bubble.right.fill" : "bubble.left.and.bubble.right"))
         .font(.system(size: size, weight: provider == "apple" ? .semibold : .medium))
