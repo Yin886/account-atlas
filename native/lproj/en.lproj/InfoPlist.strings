@@ -1,0 +1,3 @@
+"CFBundleDisplayName" = "IDDeck";
+"CFBundleName" = "Atlas";
+"NSFaceIDUsageDescription" = "用于解锁 IDDeck 和查看完整账号";
