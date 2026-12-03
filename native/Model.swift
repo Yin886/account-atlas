@@ -72,6 +72,10 @@ struct Identity: Codable, Identifiable, Hashable {
   var vias: [String]? = nil
   /// 2.5: part of the sample data (「清除示例数据」 removes exactly these). Written only when true.
   var demo: Bool? = nil
+  /// 卡片背景 (from upstream): id of an official background shipped with the app. Written only when set.
+  var bg: String? = nil
+  /// 卡片背景: the user's own picture by content id (first 32 hex of SHA-256 of its JPEG). At most one of bg / pic.
+  var pic: String? = nil
   /// fork: this identity's own password (e.g. the mailbox password), as a BackupCrypto envelope.
   /// Only ciphertext is stored / exported / synced. Written only when set.
   var secretEnc: String? = nil
@@ -81,7 +85,7 @@ struct Identity: Codable, Identifiable, Hashable {
   /// fields from newer clients, written back untouched
   var extra: [String: JSONValue] = [:]
 
-  static let knownKeys: Set<String> = ["id", "type", "value", "label", "color", "notes", "updatedAt", "order", "esim", "provider", "via", "apple", "vias", "demo", "secretEnc", "secret"]
+  static let knownKeys: Set<String> = ["id", "type", "value", "label", "color", "notes", "updatedAt", "order", "esim", "provider", "via", "apple", "vias", "demo", "secretEnc", "secret", "bg", "pic"]
 
   init(id: String = newID(), type: String, value: String, label: String = "", color: String, notes: String = "", esim: Bool = false, provider: String? = nil, via: String? = nil, apple: Bool = false, secretEnc: String? = nil, secret: String? = nil) {
     self.id = id; self.type = type; self.value = value; self.label = label; self.color = color; self.notes = notes
@@ -111,6 +115,10 @@ struct Identity: Codable, Identifiable, Hashable {
     let vs = (try? c.decode([String].self, forKey: AnyKey("vias")))?.filter { !$0.isEmpty }
     vias = (vs?.isEmpty ?? true) ? nil : vs
     demo = (try? c.decode(Bool.self, forKey: AnyKey("demo"))) == true ? true : nil
+    let b = try? c.decode(String.self, forKey: AnyKey("bg"))
+    bg = (b?.isEmpty ?? true) ? nil : b
+    let pc = try? c.decode(String.self, forKey: AnyKey("pic"))
+    pic = (pc?.isEmpty ?? true) ? nil : pc
     let se = try? c.decode(String.self, forKey: AnyKey("secretEnc"))
     secretEnc = (se?.isEmpty ?? true) ? nil : se
     let sp = try? c.decode(String.self, forKey: AnyKey("secret"))
@@ -134,6 +142,8 @@ struct Identity: Codable, Identifiable, Hashable {
     if let via, !via.isEmpty { try c.encode(via, forKey: AnyKey("via")) }
     if let vias, vias.count > 1 { try c.encode(vias, forKey: AnyKey("vias")) }
     if demo == true { try c.encode(true, forKey: AnyKey("demo")) }
+    if let bg, !bg.isEmpty { try c.encode(bg, forKey: AnyKey("bg")) }
+    if let pic, !pic.isEmpty { try c.encode(pic, forKey: AnyKey("pic")) }
     if let secretEnc, !secretEnc.isEmpty { try c.encode(secretEnc, forKey: AnyKey("secretEnc")) }
     if let secret, !secret.isEmpty { try c.encode(secret, forKey: AnyKey("secret")) }
   }
@@ -249,6 +259,7 @@ func dupCount24(_ d: AtlasData) -> Int { dupGroups24(d).reduce(0) { $0 + $1.coun
       if o.bindIDs.contains(where: { $0 != keep.id && !keep.bindIDs.contains($0) }) { keep.setBinds(keep.bindIDs + o.bindIDs) }
       if keep.demo == true && o.demo != true { keep.demo = nil }   // merged with a real one: real
       if keep.order == nil { keep.order = o.order }
+      if keep.bg == nil && keep.pic == nil { keep.bg = o.bg; keep.pic = o.pic }   // the kept card wears the other's picture if it had none
       for (k, v) in o.extra where keep.extra[k] == nil { keep.extra[k] = v }
       d.identities[kk] = keep
     }

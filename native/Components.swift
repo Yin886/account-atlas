@@ -449,14 +449,21 @@ struct WalletCard: View {
     let i = identity
     let accs = store.accounts(of: i.id)
     let shape = CardShape(sim: i.isPhone)
+    // 卡片背景 (from upstream): a picture (the user's own, if its file is on this device) replaces the colour face
+    let pic = CardPics.shared.image(for: i)
     ZStack(alignment: .topLeading) {
       // The expensive blends (gradient, blurred poster, soft light) are flattened into
       // one Metal layer. The foreground stays live (2.8: the eyes and the tap-to-copy
       // rows used to float over the flattened face as overlays with hand-measured
       // offsets — now they're ordinary rows, aligned by layout, not by numbers).
       ZStack {
-        skinGradient(i.color)
-        poster(accs.sorted { $0.createdAt > $1.createdAt })
+        if let pic {
+          Color.clear.overlay { Image(uiImage: pic).resizable().scaledToFill() }.clipped()
+          CardScrim()
+        } else {
+          skinGradient(i.color)
+          poster(accs.sorted { $0.createdAt > $1.createdAt })
+        }
         // soft light from the top-left, like a printed card
         RadialGradient(colors: [.white.opacity(0.32), .clear], center: UnitPoint(x: 0.12, y: 0), startRadius: 0, endRadius: 260)
           .blendMode(.softLight)
@@ -511,7 +518,8 @@ struct WalletCard: View {
         }.padding(.top, 8)
       }
       .foregroundStyle(.white)
-      .shadow(color: .black.opacity(0.18), radius: 1, y: 0.5)
+      // on a picture the text needs a softer, wider shadow to stay readable on any colours
+      .shadow(color: .black.opacity(pic == nil ? 0.18 : 0.35), radius: pic == nil ? 1 : 4, y: pic == nil ? 0.5 : 1)
       .padding(18)
     }
     .aspectRatio(1.586, contentMode: .fit)
