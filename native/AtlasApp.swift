@@ -49,34 +49,40 @@ struct RootView: View {
   @Environment(Store.self) var store
   @State private var tab = 0
   @State private var dir: CGFloat = 1
-  private var updateOK: Bool { store.route == nil && store.tourStep == nil && store.mergeAsk == 0 && !AppLock.shared.blocking }
+  /// 启动画面 (Splash.swift): the logo, then it fades into the first screen (≈ 0.6 s); the alerts wait for it
+  @State private var splashOn = LaunchSplash.wanted
+  private var updateOK: Bool { store.route == nil && store.tourStep == nil && store.mergeAsk == 0 && !AppLock.shared.blocking && !splashOn }
 
   var body: some View {
-    TabView(selection: Binding(get: { tab }, set: { t in dir = t >= tab ? 1 : -1; tab = t })) {
-      WalletView().tabEnter(0, tab: tab, dir: dir).tag(0).tabItem { Label("卡包", systemImage: "rectangle.stack.fill") }
-      SitesView().tabEnter(1, tab: tab, dir: dir).tag(1).tabItem { Label("全部 App", systemImage: "square.grid.2x2.fill") }
+    TabView(selection: Binding(get: { tab }, set: { t in dir = t >= tab ? 1 : -1; TabEnter.switched = true; tab = t })) {
+      // 卡包 / 全部 App animate their scroll content themselves (tabContentEnter, inside their NavigationStack), so the
+      // navigation bar and its system glass buttons are never under the fade
+      WalletView().tag(0).tabItem { Label("卡包", systemImage: "rectangle.stack.fill") }
+      SitesView().tag(1).tabItem { Label("全部 App", systemImage: "square.grid.2x2.fill") }
       MapView().tabEnter(2, tab: tab, dir: dir).tag(2).tabItem { Label("关系图", systemImage: "point.3.connected.trianglepath.dotted") }
     }
     .environment(\.selectedTab, tab)
+    .environment(\.tabDir, dir)
     .sensoryFeedback(.selection, trigger: tab)
     .modifier(TabBarGlass())
     .onChange(of: store.theme) { _, t in ThemeFX.apply(t) }
     .sheet(item: Binding(get: { store.route }, set: { r in store.route = r })) { r in sheet(r) }
     .overlay { TourLayer(inPicker: false).animation(Motion.smooth, value: store.tourStep) }
+    .overlay { if splashOn { LaunchSplashView { splashOn = false } } }
     .overlay(alignment: .top) { ToastView() }
     // 2.6: the same cover as the lock window, so nothing shows for a frame before that window is up
     .overlay { if AppLock.shared.blocking { Color(uiColor: .systemBackground).ignoresSafeArea() } }
     // the 操作演示 starts on the wallet, ends its last step on the map, and goes back to the wallet when done
     .onChange(of: store.tourStep) { _, s in
       let t = s == "map" ? 2 : (s == nil || s == "add") ? 0 : tab
-      if t != tab { dir = t >= tab ? 1 : -1; tab = t }
+      if t != tab { dir = t >= tab ? 1 : -1; TabEnter.switched = true; tab = t }
     }
     // the picker was closed half way through the 操作演示: start again from the + button
     .onChange(of: store.route) { _, r in
       if r == nil, let s = store.tourStep, Store.pickerTourSteps.contains(s) { store.tourStep = "add" }
     }
     // 2.4: duplicates (incl. a former Apple login card and its email) are merged only after a yes, asked once
-    .alert("合并重复的身份", isPresented: Binding(get: { store.mergeAsk > 0 && store.tourStep == nil && store.route == nil }, set: { if !$0 && store.mergeAsk > 0 { store.declineMerge() } })) {
+    .alert("合并重复的身份", isPresented: Binding(get: { store.mergeAsk > 0 && store.tourStep == nil && store.route == nil && !splashOn }, set: { if !$0 && store.mergeAsk > 0 { store.declineMerge() } })) {
       Button("合并") { store.mergeDuplicates() }
       Button("暂不", role: .cancel) { store.declineMerge() }
     } message: { Text("发现 \(store.mergeAsk) 个重复的身份，合并后关系图更清晰，数据不会丢。") }
@@ -199,7 +205,7 @@ struct ToastView: View {
         }
       }
       .padding(.horizontal, 14).padding(.vertical, 11)
-      .liquidPanel(RoundedRectangle(cornerRadius: 24, style: .continuous))
+      .liquidPanel(RoundedRectangle(cornerRadius: 24, style: .continuous), live: true)
       .bakedShadow(RoundedRectangle(cornerRadius: 24, style: .continuous), key: "toast", color: .black.opacity(0.25), radius: 20, y: 8)
       .padding(.horizontal, 14)
       .offset(y: min(0, dragY))
@@ -236,8 +242,11 @@ struct TabBarGlass: ViewModifier {
 }
 
 private struct SelectedTabKey: EnvironmentKey { static let defaultValue = 0 }
+/// which way the last tab switch went: 1 = to a tab on the right, -1 = to the left
+private struct TabDirKey: EnvironmentKey { static let defaultValue: CGFloat = 1 }
 extension EnvironmentValues {
   var selectedTab: Int { get { self[SelectedTabKey.self] } set { self[SelectedTabKey.self] = newValue } }
+  var tabDir: CGFloat { get { self[TabDirKey.self] } set { self[TabDirKey.self] = newValue } }
 }
 
 /// The page you switch to slides in a little from the side you came from and settles with a
@@ -245,19 +254,33 @@ extension EnvironmentValues {
 /// page is off screen, so it never flashes before animating.
 struct TabEnter: ViewModifier {
   let index: Int, tab: Int, dir: CGFloat
+  var fade = false
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var shown: Bool
   @State private var selected: Bool
-  init(index: Int, tab: Int, dir: CGFloat) {
-    self.index = index; self.tab = tab; self.dir = dir
-    _shown = State(initialValue: index == tab); _selected = State(initialValue: index == tab)
+  static let glass: Bool = { if #available(iOS 26.0, *) { return true } else { return false } }()
+  /// set once the tab has been changed after launch. A page the TabView only builds when it is first chosen
+  /// then starts hidden and comes in from onAppear, so the first visit to 全部 App animates too.
+  static var switched = false
+  init(index: Int, tab: Int, dir: CGFloat, fade: Bool = false) {
+    self.index = index; self.tab = tab; self.dir = dir; self.fade = fade
+    _shown = State(initialValue: index == tab && !(fade && Self.switched)); _selected = State(initialValue: index == tab)
+  }
+  private var opacity: Double {
+    if shown || reduceMotion { return 1 }
+    if fade { return 0 }
+    // iOS 26: no fade around a whole page. Liquid Glass can't draw under a parent opacity below 1 — the
+    // filter chips and toolbar buttons turned into white blobs for a few frames on every switch back.
+    return Self.glass ? 1 : 0.35
   }
   func body(content: Content) -> some View {
     // Scoped animation: only the opacity/offset animate. The page's own layout (large title,
     // scroll insets) is never pulled into the spring, so the title doesn't slide around.
     content
-      .animation(Motion.tab) {
-        $0.opacity(shown ? 1 : 0.35).offset(x: shown ? 0 : dir * 28)
+      .animation(fade ? Motion.tabSwitch : Motion.tab) {
+        $0.opacity(opacity).offset(x: shown || reduceMotion ? 0 : dir * (fade ? 24 : 28))
       }
+      .onAppear { if !shown && index == tab { shown = true } }
       .onChange(of: tab) { old, t in
         selected = t == index
         if t == index { shown = true }
@@ -275,6 +298,14 @@ struct TabEnter: ViewModifier {
 }
 extension View {
   func tabEnter(_ index: Int, tab: Int, dir: CGFloat) -> some View { modifier(TabEnter(index: index, tab: tab, dir: dir)) }
+  /// 卡包 / 全部 App: slide + cross-fade of the page's scroll content when its tab is chosen (TabEnter, fade: true)
+  func tabContentEnter(_ index: Int) -> some View { modifier(TabContentEnter(index: index)) }
+}
+struct TabContentEnter: ViewModifier {
+  let index: Int
+  @Environment(\.selectedTab) private var tab
+  @Environment(\.tabDir) private var dir
+  func body(content: Content) -> some View { content.modifier(TabEnter(index: index, tab: tab, dir: dir, fade: true)) }
 }
 
 /// Theme switch, done outside SwiftUI so it can't stutter:

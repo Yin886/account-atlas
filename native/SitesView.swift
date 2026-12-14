@@ -43,6 +43,7 @@ struct SitesView: View {
         }
       }
       .scrollIndicators(.hidden)
+      .tabContentEnter(1)
       .navigationTitle("网站与 App")
       .searchable(text: $query, prompt: "搜索名称、域名、账号名")
       .toolbar { TopButtons() }

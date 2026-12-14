@@ -76,11 +76,16 @@ extension ShapeStyle where Self == GlassStyle { static var glass: GlassStyle { G
 /// render server. On iOS 17 and 18 (the releases before 26) the flat tint above stands in for it.
 /// Only put this on chrome and one-off surfaces — a live glass layer on every row of a long
 /// scroll view is a lot of backdrop sampling for something the eye won't see over a soft gradient.
+///
+/// 2.8.1: live glass only where a caller asks for it (`live: true`, the toast). With ~40 glass mini cards on
+/// 关系图 plus the wallet panels, iOS 27 betas flashed glass black/white when switching tabs, dimmed the screen
+/// and finally took the render server down (screen went off). Content panels now use the flat tint.
 struct LiquidPanel<S: Shape>: ViewModifier {
   let shape: S
   var interactive = false
+  var live = false
   @ViewBuilder func body(content: Content) -> some View {
-    if #available(iOS 26.0, *) {
+    if #available(iOS 26.0, *), live {
       content.glassEffect(interactive ? .regular.interactive() : .regular, in: shape)
     } else {
       content.background(.glass, in: shape)
@@ -88,8 +93,8 @@ struct LiquidPanel<S: Shape>: ViewModifier {
   }
 }
 extension View {
-  func liquidPanel<S: Shape>(_ shape: S, interactive: Bool = false) -> some View {
-    modifier(LiquidPanel(shape: shape, interactive: interactive))
+  func liquidPanel<S: Shape>(_ shape: S, interactive: Bool = false, live: Bool = false) -> some View {
+    modifier(LiquidPanel(shape: shape, interactive: interactive, live: live))
   }
 }
 
@@ -451,6 +456,8 @@ struct WalletCard: View {
     let shape = CardShape(sim: i.isPhone)
     // 卡片背景 (from upstream): a picture (the user's own, if its file is on this device) replaces the colour face
     let pic = CardPics.shared.image(for: i)
+    // the shadow under the card follows the cover (2.8)
+    let glow = cardTint(i)
     ZStack(alignment: .topLeading) {
       // The expensive blends (gradient, blurred poster, soft light) are flattened into
       // one Metal layer. The foreground stays live (2.8: the eyes and the tap-to-copy
@@ -525,7 +532,7 @@ struct WalletCard: View {
     .aspectRatio(1.586, contentMode: .fit)
     .clipShape(shape)
     .overlay(shape.stroke(.white.opacity(0.22), lineWidth: 0.6))
-    .bakedShadow(shape, key: "card\(i.isPhone)\(i.color)", color: Color(hex: i.color).opacity(0.45), radius: 22, y: 14)
+    .bakedShadow(shape, key: "card\(i.isPhone)\(glow)", color: Color(hex: glow).opacity(0.45), radius: 22, y: 14)
   }
   /// one of the card's eyes: hiding is instant; showing asks the 应用锁 first when it's on
   /// (2.5 behaviour, unchanged — only its placement moved, from overlay to in-row)
@@ -604,12 +611,12 @@ struct IdentityCaps: View {
       if list.isEmpty { Text("未关联").font(.caption).foregroundStyle(.secondary) }
       ForEach(list) { i in
         HStack(spacing: 4) {
-          Circle().fill(Color(hex: i.color)).frame(width: 6, height: 6)
+          Circle().fill(Color(hex: cardTint(i))).frame(width: 6, height: 6)
           Text(store.title(i)).lineLimit(1)
         }
         .font(.system(size: 12, weight: .medium))
         .padding(.horizontal, 7).padding(.vertical, 3)
-        .background(Color(hex: i.color).opacity(0.16), in: Capsule())
+        .background(Color(hex: cardTint(i)).opacity(0.16), in: Capsule())
       }
     }
   }
@@ -665,4 +672,6 @@ enum Motion {
   static let smooth = Animation.spring(duration: 0.45, bounce: 0)
   static let gentle = Animation.spring(duration: 0.6, bounce: 0)
   static let tab = Animation.spring(duration: 0.4, bounce: 0)
+  /// 卡包 ⇄ 全部 App: the incoming page's slide + fade
+  static let tabSwitch = Animation.spring(duration: 0.3, bounce: 0)
 }

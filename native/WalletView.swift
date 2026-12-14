@@ -19,6 +19,7 @@ struct WalletView: View {
         }
       }
       .scrollIndicators(.hidden)
+      .tabContentEnter(0)
       .background(Glow().ignoresSafeArea())
       .toolbar { TopButtons() }
     }
@@ -94,7 +95,7 @@ struct Glow: View {
   @Environment(Store.self) var store
   @Environment(\.colorScheme) var scheme
   var body: some View {
-    let c = Color(hex: store.active?.color ?? "#3a3a3c")
+    let c = Color(hex: store.active.map { cardTint($0) } ?? "#3a3a3c")
     ZStack {
       (scheme == .dark ? Color.black : Color(hex: "#f2f2f7"))
       RadialGradient(colors: [c.opacity(scheme == .dark ? 0.55 : 0.32), .clear], center: UnitPoint(x: 0.5, y: 0.18), startRadius: 0, endRadius: 420)
@@ -130,12 +131,11 @@ struct KindSwitch: View {
   @Environment(Store.self) var store
   @Namespace private var ns
   var body: some View {
-    // iOS 26: glass container so the selected thumb and the track blend as one piece of glass
-    if #available(iOS 26.0, *) {
-      GlassEffectContainer(spacing: 12) { bar(glass: true) }
-    } else {
-      bar(glass: false)
-    }
+    // iOS 26: a glass track with a plain tinted thumb. 2.8.1: the old interactive glass thumb, nested in the
+    // glass track inside a GlassEffectContainer and moved with matchedGeometryEffect, made the system glass
+    // renderer loop and crash (flicker, black screen) on iOS 27 betas when switching 邮箱 / 手机号.
+    // 2.8.1: no live glass on the track either (see LiquidPanel)
+    bar(glass: false)
   }
 
   func bar(glass: Bool) -> some View {
@@ -166,9 +166,9 @@ struct KindSwitch: View {
 
   @ViewBuilder func thumb(glass: Bool) -> some View {
     if #available(iOS 26.0, *), glass {
-      // a tinted glass thumb: plain .regular over the glass track is nearly invisible
-      Capsule().fill(.clear)
-        .glassEffect(.regular.interactive().tint(Color.white.opacity(0.55)), in: Capsule())
+      Capsule().fill(Color.white.opacity(0.42))
+        .overlay(Capsule().strokeBorder(Color.white.opacity(0.5), lineWidth: 0.5))
+        .shadow(color: .black.opacity(0.12), radius: 4, y: 1)
         .matchedGeometryEffect(id: "thumb", in: ns)
     } else {
       Capsule().fill(.background.opacity(0.9)).shadow(color: .black.opacity(0.18), radius: 6, y: 2)
@@ -237,7 +237,7 @@ struct AppGrid: View {
         }
         Spacer()
         Button { store.route = .picker(i?.id) } label: { Label("添加", systemImage: "plus").font(.system(size: 14, weight: .semibold)) }
-          .buttonStyle(.bordered).buttonBorderShape(.capsule).tint(Color(hex: i?.color ?? "#0a84ff"))
+          .buttonStyle(.bordered).buttonBorderShape(.capsule).tint(Color(hex: i.map { cardTint($0) } ?? "#0a84ff"))
       }
       LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .top), count: 4), spacing: 16) {
         ForEach(shown) { a in

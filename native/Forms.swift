@@ -171,7 +171,7 @@ struct IdentityForm: View {
               } label: {
                 HStack(spacing: 12) {
                   IdentityGlyph(identity: i, size: 12).foregroundStyle(.white).frame(width: 36, height: 24)
-                    .background(skinGradient(i.color), in: CardShape(sim: i.isPhone))
+                    .background(skinGradient(cardTint(i)), in: CardShape(sim: i.isPhone))
                   VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 5) {
                       Text(store.title(i)).foregroundStyle(.primary).lineLimit(1)
@@ -181,7 +181,7 @@ struct IdentityForm: View {
                   }
                   Spacer()
                   Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.system(size: 22))
-                    .foregroundStyle(on ? Color(hex: i.color) : Color.secondary.opacity(0.5))
+                    .foregroundStyle(on ? Color(hex: cardTint(i)) : Color.secondary.opacity(0.5))
                 }
               }
               .sensoryFeedback(.selection, trigger: on)
@@ -248,7 +248,7 @@ struct IdentityForm: View {
         } header: { Text("备注") }
       }
       .scrollContentBackground(.hidden)
-      .background(skinGradient(color).opacity(0.18).ignoresSafeArea())
+      .background(skinGradient(cardTint(preview)).opacity(0.18).ignoresSafeArea())
       .navigationTitle(existing == nil ? "新身份" : "编辑").navigationBarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
@@ -554,7 +554,7 @@ struct IdentityPicks: View {
       } label: {
         HStack(spacing: 12) {
           IdentityGlyph(identity: i, size: 12).foregroundStyle(.white).frame(width: 36, height: 24)
-            .background(skinGradient(i.color), in: CardShape(sim: i.isPhone))
+            .background(skinGradient(cardTint(i)), in: CardShape(sim: i.isPhone))
           VStack(alignment: .leading, spacing: 1) {
             HStack(spacing: 5) {
               Text(i.isLogin ? i.kindName + " " + store.display(i) + (bindTags(store.binds(i)).isEmpty ? "" : " · 绑定 " + bindTags(store.binds(i))) : store.title(i)).foregroundStyle(.primary).lineLimit(1)
@@ -564,7 +564,7 @@ struct IdentityPicks: View {
           }
           Spacer()
           Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.system(size: 22))
-            .foregroundStyle(on ? Color(hex: i.color) : Color.secondary.opacity(0.5))
+            .foregroundStyle(on ? Color(hex: cardTint(i)) : Color.secondary.opacity(0.5))
             .symbolEffect(.bounce, value: on)
         }
         .background { if i.id == list.first?.id { TourAnchor(id: "who") } }

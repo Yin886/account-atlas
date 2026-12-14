@@ -176,6 +176,9 @@ struct Identity: Codable, Identifiable, Hashable {
   var kindName: String { isLogin ? (isApple ? "Apple 账户" : isQQ ? "QQ" : "微信") : isPhone ? "手机号" : "邮箱" }
 }
 
+/// the login cards' group name (upstream switches to 社交账号 with a Facebook card; this fork has none)
+func loginGroupName(_ d: AtlasData) -> String { "微信 / QQ" }
+
 // MARK: - 2.4: one identity per email / phone; Apple ID is a flag on it (mirrors app.js / Model.kt)
 
 func normEmail(_ v: String) -> String { v.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
