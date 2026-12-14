@@ -53,14 +53,20 @@ struct RootView: View {
   @State private var splashOn = LaunchSplash.wanted
   private var updateOK: Bool { store.route == nil && store.tourStep == nil && store.mergeAsk == 0 && !AppLock.shared.blocking && !splashOn }
 
-  var body: some View {
-    TabView(selection: Binding(get: { tab }, set: { t in dir = t >= tab ? 1 : -1; TabEnter.switched = true; tab = t })) {
+  private var tabSelection: Binding<Int> { Binding(get: { tab }, set: { t in dir = t >= tab ? 1 : -1; TabEnter.switched = true; tab = t }) }
+
+  private var tabs: some View {
+    TabView(selection: tabSelection) {
       // 卡包 / 全部 App animate their scroll content themselves (tabContentEnter, inside their NavigationStack), so the
       // navigation bar and its system glass buttons are never under the fade
       WalletView().tag(0).tabItem { Label("卡包", systemImage: "rectangle.stack.fill") }
       SitesView().tag(1).tabItem { Label("全部 App", systemImage: "square.grid.2x2.fill") }
       MapView().tabEnter(2, tab: tab, dir: dir).tag(2).tabItem { Label("关系图", systemImage: "point.3.connected.trianglepath.dotted") }
     }
+  }
+
+  var body: some View {
+    tabs
     .environment(\.selectedTab, tab)
     .environment(\.tabDir, dir)
     .sensoryFeedback(.selection, trigger: tab)
